@@ -119,6 +119,7 @@
 import os, glob, sqlite3, ffmpeg, asyncio
 from yt_dlp import YoutubeDL
 from groq import Groq
+import json
 import edge_tts
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
@@ -231,25 +232,60 @@ def edit_video(script_text):
 # 5. GENERATE YOUTUBE SEO METADATA (GROQ)
 def generate_metadata(caption):
     client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+
+    system_instruction = """
+    You are an expert YouTube Shorts metadata generator specializing in engaging, high-converting titles and structured descriptions.
     
-    prompt = f"""
-    Create YouTube Shorts metadata for caption: '{caption}'.
-    FORMAT:
-    TITLE: <catchy title under 90 chars with emoji>
-    DESCRIPTION: <short description with #Shorts>
+    Output MUST strictly be valid JSON format with keys "title" and "description".
     """
-    
+
+    user_prompt = f"""
+    Create YouTube Shorts metadata based on this video caption/summary: '{caption}'
+
+    REQUIREMENTS:
+    1. TITLE:
+       - Must be strictly UNDER 100 characters total.
+       - Include engaging narrative hook (e.g., age, milestone, emotion).
+       - Include 3-4 highly relevant hashtags at the end.
+       - Include appropriate emojis.
+
+    2. DESCRIPTION:
+       - High-converting, rich narrative structured with clear subheadings (e.g., 'The Power of...', 'More Than Just...').
+       - Deeply explain the technical or emotional context in an uplifting, detailed tone.
+       - Include a section titled 'Why This Matters...' with bullet points breaking down key impacts.
+       - Include explicit Call-To-Action sentences asking viewers to Like, Subscribe, and Comment.
+       - End with a comprehensive block of 8-10 targeted hashtags.
+
+    JSON FORMAT:
+    {{
+        "title": "Your Generated Title #Hashtag1 #Hashtag2",
+        "description": "Detailed multi-paragraph description with subheadings, bullets, CTAs, and hashtags."
+    }}
+    """
+
     completion = client.chat.completions.create(
         model="llama-3.3-70b-versatile",
-        messages=[{"role": "user", "content": prompt}]
+        messages=[
+            {"role": "system", "content": system_instruction},
+            {"role": "user", "content": user_prompt},
+        ],
+        response_format={"type": "json_object"},
     )
-    
-    res = completion.choices[0].message.content
-    title = res.split("TITLE:")[1].split("DESCRIPTION:")[0].strip()[:95]
-    description = res.split("DESCRIPTION:")[1].strip()
-    
-    # Add Disclaimer to Description
-    disclaimer = "\n\n---\nDisclaimer: Educational & Entertainment commentary with original AI voiceover and custom editing under Fair Use."
+
+    # Parse JSON output safely
+    res_content = completion.choices[0].message.content
+    data = json.loads(res_content)
+
+    # Hard-enforce title character limit under 100 characters
+    title = data.get("title", "").strip()[:99]
+    description = data.get("description", "").strip()
+
+    # Append disclaimer
+    disclaimer = (
+        "\n\n---\nDisclaimer: Educational & Entertainment commentary with "
+        "original AI voiceover and custom editing under Fair Use."
+    )
+
     return title, description + disclaimer
 
 # 6. UPLOAD TO YOUTUBE
