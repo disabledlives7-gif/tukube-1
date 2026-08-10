@@ -235,6 +235,7 @@ def generate_metadata(caption):
 
     system_instruction = """
     You are an expert YouTube Shorts metadata generator specializing in engaging, high-converting titles and structured descriptions.
+    Your core niche is content focused on disabled lives, amputee empowerment, prosthetic legs, mobility solutions, and inspirational disability awareness.
     
     Output MUST strictly be valid JSON format with keys "title" and "description".
     """
@@ -242,23 +243,28 @@ def generate_metadata(caption):
     user_prompt = f"""
     Create YouTube Shorts metadata based on this video caption/summary: '{caption}'
 
+    CHANNEL NICHE & FOCUS:
+    - Disabled lives, amputees, prosthetic legs, bionic limbs, overcoming physical limits, and accessibility awareness.
+
     REQUIREMENTS:
     1. TITLE:
        - Must be strictly UNDER 100 characters total.
-       - Include engaging narrative hook (e.g., age, milestone, emotion).
-       - Include 3-4 highly relevant hashtags at the end.
+       - Include an engaging narrative hook that highlights resilience, prosthetic tech, or amputee life.
+       - Include targeted keywords (e.g., prosthetic leg, amputee life, adaptive tech).
+       - Include 3-4 highly relevant hashtags at the end (e.g., #AmputeeLife #ProstheticLeg #DisabilityAwareness #Shorts).
        - Include appropriate emojis.
 
     2. DESCRIPTION:
-       - High-converting, rich narrative structured with clear subheadings (e.g., 'The Power of...', 'More Than Just...').
-       - Deeply explain the technical or emotional context in an uplifting, detailed tone.
-       - Include a section titled 'Why This Matters...' with bullet points breaking down key impacts.
-       - Include explicit Call-To-Action sentences asking viewers to Like, Subscribe, and Comment.
-       - End with a comprehensive block of 8-10 targeted hashtags.
+       - High-converting, rich narrative structured with clear subheadings (e.g., 'The Power of Mobility', 'Life Beyond Limits').
+       - Deeply explain the emotional, physical, or technical context around the prosthetic leg, amputation journey, or daily adaptive life in an uplifting tone.
+       - Naturally weave in key terms: 'prosthetic leg', 'amputee', 'adaptive mobility', 'disability resilience'.
+       - Include a section titled 'Why This Matters...' with bullet points breaking down key impacts on representation and awareness.
+       - Include explicit Call-To-Action sentences asking viewers to Like, Subscribe, and Share to support amputee awareness.
+       - End with a comprehensive block of 8-10 targeted hashtags (e.g., #ProstheticLeg #AmputeeLife #AdaptiveAthlete #DisabilityInclusion #BionicLeg #NeverGiveUp #MobilityMatters).
 
     JSON FORMAT:
     {{
-        "title": "Your Generated Title #Hashtag1 #Hashtag2",
+        "title": "Your Generated Title 🦾 #ProstheticLeg #Amputee",
         "description": "Detailed multi-paragraph description with subheadings, bullets, CTAs, and hashtags."
     }}
     """
