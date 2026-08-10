@@ -230,6 +230,7 @@ def edit_video(script_text):
     ffmpeg.output(video, audio_mixed, 'final_short.mp4', acodec='aac', vcodec='libx264').run(overwrite_output=True)
 
 # 5. GENERATE YOUTUBE SEO METADATA (GROQ)
+# 5. GENERATE YOUTUBE SEO METADATA (GROQ)
 def generate_metadata(caption):
     client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
@@ -248,24 +249,24 @@ def generate_metadata(caption):
 
     REQUIREMENTS:
     1. TITLE:
-       - Must be strictly UNDER 100 characters total.
+       - Must be strictly UNDER 90 characters.
        - Include an engaging narrative hook that highlights resilience, prosthetic tech, or amputee life.
-       - Include targeted keywords (e.g., prosthetic leg, amputee life, adaptive tech).
-       - Include 3-4 highly relevant hashtags at the end (e.g., #AmputeeLife #ProstheticLeg #DisabilityAwareness #Shorts).
+       - Include 2-3 highly relevant hashtags at the end.
        - Include appropriate emojis.
 
     2. DESCRIPTION:
-       - High-converting, rich narrative structured with clear subheadings (e.g., 'The Power of Mobility', 'Life Beyond Limits').
-       - Deeply explain the emotional, physical, or technical context around the prosthetic leg, amputation journey, or daily adaptive life in an uplifting tone.
-       - Naturally weave in key terms: 'prosthetic leg', 'amputee', 'adaptive mobility', 'disability resilience'.
-       - Include a section titled 'Why This Matters...' with bullet points breaking down key impacts on representation and awareness.
-       - Include explicit Call-To-Action sentences asking viewers to Like, Subscribe, and Share to support amputee awareness.
-       - End with a comprehensive block of 8-10 targeted hashtags (e.g., #ProstheticLeg #AmputeeLife #AdaptiveAthlete #DisabilityInclusion #BionicLeg #NeverGiveUp #MobilityMatters).
+       - Keep the overall length UNDER 3000 characters total.
+       - Do NOT use HTML tags like <p> or <br>. Use plain text formatting only.
+       - High-converting narrative structured with subheadings (e.g., 'The Power of Mobility', 'Life Beyond Limits').
+       - Explain emotional, physical, or technical context around the prosthetic leg or amputation journey.
+       - Include bullet points breaking down key impacts.
+       - Include explicit Call-To-Action (Like, Subscribe, Share).
+       - End with 8-10 targeted hashtags (#ProstheticLeg #AmputeeLife #AdaptiveAthlete #DisabilityInclusion #BionicLeg).
 
     JSON FORMAT:
     {{
         "title": "Your Generated Title 🦾 #ProstheticLeg #Amputee",
-        "description": "Detailed multi-paragraph description with subheadings, bullets, CTAs, and hashtags."
+        "description": "Detailed description with plain text layout, bullets, CTAs, and hashtags."
     }}
     """
 
@@ -282,8 +283,10 @@ def generate_metadata(caption):
     res_content = completion.choices[0].message.content
     data = json.loads(res_content)
 
-    # Hard-enforce title character limit under 100 characters
-    title = data.get("title", "").strip()[:99]
+    # Hard-enforce title character limit (Max 95 chars)
+    title = data.get("title", "Inspiring Amputee Journey 🦾 #AmputeeLife").strip()[:95]
+    
+    # Clean description
     description = data.get("description", "").strip()
 
     # Append disclaimer
@@ -292,7 +295,11 @@ def generate_metadata(caption):
         "original AI voiceover and custom editing under Fair Use."
     )
 
-    return title, description + disclaimer
+    # Strictly limit final description to under 4500 chars (YouTube max limit is 5000)
+    final_description = (description + disclaimer)[:4500]
+
+    return title, final_description
+
 
 # 6. UPLOAD TO YOUTUBE
 def upload_to_youtube(title, description):
@@ -305,9 +312,20 @@ def upload_to_youtube(title, description):
     )
     youtube = build('youtube', 'v3', credentials=creds)
     
+    # Ensure title and description are strictly sanitized strings
+    clean_title = str(title).replace("<", "").replace(">", "").strip()
+    clean_description = str(description).replace("<", "").replace(">", "").strip()
+
     body = {
-        'snippet': {'title': title, 'description': description, 'categoryId': '22'},
-        'status': {'privacyStatus': 'public', 'selfDeclaredMadeForKids': False}
+        'snippet': {
+            'title': clean_title, 
+            'description': clean_description, 
+            'categoryId': '22'
+        },
+        'status': {
+            'privacyStatus': 'public', 
+            'selfDeclaredMadeForKids': False
+        }
     }
     
     media = MediaFileUpload('final_short.mp4', chunksize=-1, resumable=True)
