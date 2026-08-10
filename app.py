@@ -116,10 +116,9 @@
 #     else:
 #         print("No new videos found to process.")
 
-import os, glob, sqlite3, ffmpeg, asyncio
+import os, glob, sqlite3, ffmpeg, asyncio, re, json
 from yt_dlp import YoutubeDL
 from groq import Groq
-import json
 import edge_tts
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
@@ -130,6 +129,21 @@ TIKTOK_PROFILE_URL = os.getenv("TIKTOK_PROFILE_URL")
 # --- SETTINGS ---
 # Choices: 'en-US-ChristopherNeural' (Male), 'en-US-AvaNeural' (Female), 'en-US-EricNeural' (Male)
 VOICE_SPEAKER = "en-US-ChristopherNeural"  
+
+# HELPER: TEXT SANITIZER FOR YOUTUBE API
+def sanitize_text(text):
+    if not text:
+        return ""
+    # 1. Remove HTML/XML tags (<p>, <b>, etc.)
+    text = re.sub(r'<[^>]*>', '', str(text))
+    
+    # 2. Remove non-printable control characters
+    text = re.sub(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]', '', text)
+    
+    # 3. Strip trailing spaces per line
+    lines = [line.strip() for line in text.splitlines()]
+    
+    return "\n".join(lines).strip()
 
 # 1. DOWNLOAD TIKTOK & DE-DUPLICATE
 def fetch_video():
@@ -156,7 +170,7 @@ def fetch_video():
 def generate_voice_script(caption, target_duration):
     client = Groq(api_key=os.getenv("GROQ_API_KEY"))
     
-    # Estimate words: Average speaking speed is ~2.5 words per second
+    # Estimate words: Average speaking speed is ~2.3 words per second
     target_words = int(target_duration * 2.3)
     
     prompt = f"""
@@ -191,11 +205,6 @@ def edit_video(script_text):
     asyncio.run(generate_tts_file(script_text, "voice.mp3"))
 
     # B. Visual Transformation Filter Chain
-    # - 3% Crop
-    # - Scale back to 1080x1920
-    # - 1.02x Speed up
-    # - Contrast 1.04, Brightness 0.01
-    # - Draw Bottom Banner "Follow for daily updates"
     video = (
         ffmpeg
         .input('input.mp4', t=max_duration)
@@ -215,13 +224,12 @@ def edit_video(script_text):
         )
     )
 
-    # C. Audio Mixing Setup (Voiceover 100% + Background Music 10%)
+    # C. Audio Mixing Setup (Voiceover 100% + Background Music 5%)
     music_files = glob.glob('music/*.mp3') + glob.glob('music/*.MP3')
     voice_input = ffmpeg.input('voice.mp3', t=max_duration).filter('volume', 1.0)
 
     if music_files:
         bg_music = ffmpeg.input(music_files[0], stream_loop=-1, t=max_duration).filter('volume', 0.05)
-        # Mix 100% Voiceover + 10% Music together
         audio_mixed = ffmpeg.filter([voice_input, bg_music], 'amix', inputs=2)
     else:
         audio_mixed = voice_input
@@ -230,43 +238,40 @@ def edit_video(script_text):
     ffmpeg.output(video, audio_mixed, 'final_short.mp4', acodec='aac', vcodec='libx264').run(overwrite_output=True)
 
 # 5. GENERATE YOUTUBE SEO METADATA (GROQ)
-# 5. GENERATE YOUTUBE SEO METADATA (GROQ)
 def generate_metadata(caption):
     client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
     system_instruction = """
-    You are an expert YouTube Shorts metadata generator specializing in engaging, high-converting titles and structured descriptions.
-    Your core niche is content focused on disabled lives, amputee empowerment, prosthetic legs, mobility solutions, and inspirational disability awareness.
-    
-    Output MUST strictly be valid JSON format with keys "title" and "description".
+    You are an expert YouTube Shorts metadata generator.
+    Your output MUST strictly be a valid JSON format with keys "title" and "description".
+    Do not use any HTML formatting or XML tags in the values.
     """
 
     user_prompt = f"""
-    Create YouTube Shorts metadata based on this video caption/summary: '{caption}'
+    Create YouTube Shorts metadata based on this video caption: '{caption}'
 
     CHANNEL NICHE & FOCUS:
     - Disabled lives, amputees, prosthetic legs, bionic limbs, overcoming physical limits, and accessibility awareness.
 
     REQUIREMENTS:
     1. TITLE:
-       - Must be strictly UNDER 90 characters.
-       - Include an engaging narrative hook that highlights resilience, prosthetic tech, or amputee life.
-       - Include 2-3 highly relevant hashtags at the end.
-       - Include appropriate emojis.
+       - Must be strictly UNDER 80 characters.
+       - Include an engaging narrative hook about resilience or prosthetic tech.
+       - Include 2 simple hashtags at the end (e.g., #Amputee #ProstheticLeg).
+       - Plain text only with simple emojis (like 🦾 or ❤️).
 
     2. DESCRIPTION:
-       - Keep the overall length UNDER 3000 characters total.
-       - Do NOT use HTML tags like <p> or <br>. Use plain text formatting only.
-       - High-converting narrative structured with subheadings (e.g., 'The Power of Mobility', 'Life Beyond Limits').
-       - Explain emotional, physical, or technical context around the prosthetic leg or amputation journey.
-       - Include bullet points breaking down key impacts.
+       - Keep total length strictly UNDER 1500 characters.
+       - Plain text layout with subheadings (NO HTML tags like <p> or <br>).
+       - Explain emotional/technical context around the prosthetic leg or amputation journey.
+       - Include bullet points breaking down key impacts using simple dashes (-).
        - Include explicit Call-To-Action (Like, Subscribe, Share).
-       - End with 8-10 targeted hashtags (#ProstheticLeg #AmputeeLife #AdaptiveAthlete #DisabilityInclusion #BionicLeg).
+       - End with 6-8 relevant hashtags.
 
     JSON FORMAT:
     {{
         "title": "Your Generated Title 🦾 #ProstheticLeg #Amputee",
-        "description": "Detailed description with plain text layout, bullets, CTAs, and hashtags."
+        "description": "Detailed plain text description with subheadings, bullets, CTAs, and hashtags."
     }}
     """
 
@@ -279,27 +284,34 @@ def generate_metadata(caption):
         response_format={"type": "json_object"},
     )
 
-    # Parse JSON output safely
     res_content = completion.choices[0].message.content
-    data = json.loads(res_content)
+    try:
+        data = json.loads(res_content)
+    except Exception as e:
+        print(f"JSON Parse Warning: {e}. Using fallback structure.")
+        data = {}
 
-    # Hard-enforce title character limit (Max 95 chars)
-    title = data.get("title", "Inspiring Amputee Journey 🦾 #AmputeeLife").strip()[:95]
-    
-    # Clean description
-    description = data.get("description", "").strip()
+    raw_title = data.get("title", "Inspiring Amputee Journey 🦾 #Amputee #ProstheticLeg")
+    raw_description = data.get("description", "An inspiring story of resilience and adaptive mobility.")
 
-    # Append disclaimer
+    # Sanitize inputs
+    title = sanitize_text(raw_title)[:90]
+    description = sanitize_text(raw_description)
+
     disclaimer = (
-        "\n\n---\nDisclaimer: Educational & Entertainment commentary with "
+        "\n\n---\nDisclaimer: Educational commentary with "
         "original AI voiceover and custom editing under Fair Use."
     )
 
-    # Strictly limit final description to under 4500 chars (YouTube max limit is 5000)
-    final_description = (description + disclaimer)[:4500]
+    final_description = (description + disclaimer)[:2500]
+
+    # Print debug info to Github Action logs
+    print("\n--- GENERATED SEO METADATA ---")
+    print(f"TITLE ({len(title)} chars):\n{title}")
+    print(f"DESCRIPTION ({len(final_description)} chars):\n{final_description[:300]}...")
+    print("------------------------------\n")
 
     return title, final_description
-
 
 # 6. UPLOAD TO YOUTUBE
 def upload_to_youtube(title, description):
@@ -312,9 +324,9 @@ def upload_to_youtube(title, description):
     )
     youtube = build('youtube', 'v3', credentials=creds)
     
-    # Ensure title and description are strictly sanitized strings
-    clean_title = str(title).replace("<", "").replace(">", "").strip()
-    clean_description = str(description).replace("<", "").replace(">", "").strip()
+    # Extra safety cleaning before API call
+    clean_title = sanitize_text(title)
+    clean_description = sanitize_text(description)
 
     body = {
         'snippet': {
@@ -335,7 +347,6 @@ def upload_to_youtube(title, description):
 if __name__ == "__main__":
     caption = fetch_video()
     if caption is not None:
-        # Get video duration to sync script word count
         probe = ffmpeg.probe('input.mp4')
         duration = float(probe['format']['duration'])
         max_duration = 58.0 if duration > 60 else duration
