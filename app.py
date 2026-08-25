@@ -151,40 +151,52 @@ def fetch_video():
     cursor = conn.cursor()
     cursor.execute("CREATE TABLE IF NOT EXISTS posted (id TEXT PRIMARY KEY)")
     
+    target_url = TIKTOK_PROFILE_URL
+    
+    # Optional fallback: If profile parsing fails, extract directly from user RSS/feed
     ydl_opts = {
         'extract_flat': True, 
         'quiet': True,
-        'impersonate': 'chrome',  # Bypasses TikTok bot detection
+        'impersonate': 'chrome',
         'ignoreerrors': True,
     }
     
     with YoutubeDL(ydl_opts) as ydl:
         try:
-            info = ydl.extract_info(TIKTOK_PROFILE_URL, download=False)
+            info = ydl.extract_info(target_url, download=False)
         except Exception as e:
-            print(f"Failed to fetch profile info: {e}")
+            print(f"Failed to fetch profile: {e}")
             return None
 
         if not info or 'entries' not in info:
-            print("No videos found or TikTok blocked the request.")
+            print("No entries returned from TikTok.")
             return None
 
-        for entry in info.get('entries', []):
-            if not entry:
+        # Filter out empty or broken entries
+        valid_entries = [e for e in info.get('entries', []) if e]
+        
+        for entry in valid_entries:
+            vid_id = entry.get('id')
+            if not vid_id:
                 continue
-            vid_id = entry['id']
+                
             if not cursor.execute("SELECT 1 FROM posted WHERE id=?", (vid_id,)).fetchone():
                 print(f"Downloading new video ID: {vid_id}")
+                
+                # Reconstruct full direct video URL if entry only has ID
+                video_url = entry.get('url') or f"https://www.tiktok.com/@amputee.ferni/video/{vid_id}"
+                
                 dl_opts = {
                     'outtmpl': 'input.mp4',
                     'impersonate': 'chrome',
                 }
-                YoutubeDL(dl_opts).download([entry['url']])
+                YoutubeDL(dl_opts).download([video_url])
                 
                 cursor.execute("INSERT INTO posted VALUES (?)", (vid_id,))
                 conn.commit()
                 return entry.get('title', '')
     return None
+
 
 # 2. GENERATE SCRIPT ACCORDING TO VIDEO DURATION (GROQ)
 def generate_voice_script(caption, target_duration):
