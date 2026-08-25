@@ -151,14 +151,34 @@ def fetch_video():
     cursor = conn.cursor()
     cursor.execute("CREATE TABLE IF NOT EXISTS posted (id TEXT PRIMARY KEY)")
     
-    ydl_opts = {'extract_flat': True, 'quiet': True}
+    ydl_opts = {
+        'extract_flat': True, 
+        'quiet': True,
+        'impersonate': 'chrome',  # Bypasses TikTok bot detection
+        'ignoreerrors': True,
+    }
+    
     with YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(TIKTOK_PROFILE_URL, download=False)
+        try:
+            info = ydl.extract_info(TIKTOK_PROFILE_URL, download=False)
+        except Exception as e:
+            print(f"Failed to fetch profile info: {e}")
+            return None
+
+        if not info or 'entries' not in info:
+            print("No videos found or TikTok blocked the request.")
+            return None
+
         for entry in info.get('entries', []):
+            if not entry:
+                continue
             vid_id = entry['id']
             if not cursor.execute("SELECT 1 FROM posted WHERE id=?", (vid_id,)).fetchone():
                 print(f"Downloading new video ID: {vid_id}")
-                dl_opts = {'outtmpl': 'input.mp4'}
+                dl_opts = {
+                    'outtmpl': 'input.mp4',
+                    'impersonate': 'chrome',
+                }
                 YoutubeDL(dl_opts).download([entry['url']])
                 
                 cursor.execute("INSERT INTO posted VALUES (?)", (vid_id,))
