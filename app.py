@@ -260,14 +260,16 @@ def edit_video(script_text):
 def generate_metadata(caption):
     client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
-    system_instruction = """
-    You are an expert YouTube Shorts metadata generator.
-    Your output MUST strictly be a valid JSON format with keys "title" and "description".
-    Do not use any HTML formatting or XML tags in the values.
-    """
+    # Fallback context if TikTok has no caption
+    safe_caption = caption if caption and caption.strip() else "Inspiring video about adaptive mobility and strength"
+
+    system_instruction = (
+        "You are an expert YouTube Shorts metadata generator.\n"
+        "OUTPUT FORMAT RULE: Output ONLY raw JSON. Do NOT wrap output in markdown code blocks like ```json."
+    )
 
     user_prompt = f"""
-    Create YouTube Shorts metadata based on this video caption: '{caption}'
+    Create YouTube Shorts metadata based on this video caption: '{safe_caption}'
 
     CHANNEL NICHE & FOCUS:
     - Disabled lives, amputees, prosthetic legs, bionic limbs, overcoming physical limits, and accessibility awareness.
@@ -281,34 +283,34 @@ def generate_metadata(caption):
 
     2. DESCRIPTION:
        - Keep total length strictly UNDER 1500 characters.
-       - Plain text layout with subheadings (NO HTML tags like <p> or <br>).
+       - Plain text layout with subheadings (NO HTML tags).
        - Explain emotional/technical context around the prosthetic leg or amputation journey.
        - Include bullet points breaking down key impacts using simple dashes (-).
        - Include explicit Call-To-Action (Like, Subscribe, Share).
        - End with 6-8 relevant hashtags.
 
-    JSON FORMAT:
-    {{
-        "title": "Your Generated Title 🦾 #ProstheticLeg #Amputee",
-        "description": "Detailed plain text description with subheadings, bullets, CTAs, and hashtags."
-    }}
+    Example structure:
+    {{"title": "Overcoming Limits 🦾 #Amputee #ProstheticLeg", "description": "Story content..."}}
     """
 
-    completion = client.chat.completions.create(
-        model="openai/gpt-oss-20b",
-        messages=[
-            {"role": "system", "content": system_instruction},
-            {"role": "user", "content": user_prompt},
-        ],
-        response_format={"type": "json_object"},
-    )
-
-    res_content = completion.choices[0].message.content
     try:
+        completion = client.chat.completions.create(
+            model="openai/gpt-oss-20b",
+            messages=[
+                {"role": "system", "content": system_instruction},
+                {"role": "user", "content": user_prompt},
+            ],
+            response_format={"type": "json_object"},
+            temperature=0.3 # Lower temperature ensures stricter formatting compliance
+        )
+        res_content = completion.choices[0].message.content
         data = json.loads(res_content)
     except Exception as e:
-        print(f"JSON Parse Warning: {e}. Using fallback structure.")
-        data = {}
+        print(f"Groq API or JSON Validation Error: {e}. Falling back to default metadata.")
+        data = {
+            "title": "Inspiring Amputee Journey 🦾 #Amputee #ProstheticLeg",
+            "description": "An inspiring story of resilience, adaptive mobility, and strength."
+        }
 
     raw_title = data.get("title", "Inspiring Amputee Journey 🦾 #Amputee #ProstheticLeg")
     raw_description = data.get("description", "An inspiring story of resilience and adaptive mobility.")
@@ -324,7 +326,7 @@ def generate_metadata(caption):
 
     final_description = (description + disclaimer)[:2500]
 
-    # Print debug info to Github Action logs
+    # Print debug info to GitHub Action logs
     print("\n--- GENERATED SEO METADATA ---")
     print(f"TITLE ({len(title)} chars):\n{title}")
     print(f"DESCRIPTION ({len(final_description)} chars):\n{final_description[:300]}...")
