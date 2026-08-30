@@ -120,6 +120,7 @@ import os, glob, sqlite3, ffmpeg, asyncio, re, json
 from yt_dlp import YoutubeDL
 from groq import Groq
 import edge_tts
+from yt_dlp.networking.impersonate import ImpersonateTarget
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -151,46 +152,32 @@ def fetch_video():
     cursor = conn.cursor()
     cursor.execute("CREATE TABLE IF NOT EXISTS posted (id TEXT PRIMARY KEY)")
     
-    target_url = TIKTOK_PROFILE_URL
-    
-    # Optional fallback: If profile parsing fails, extract directly from user RSS/feed
-    ydl_opts = {
-        'extract_flat': True, 
+    # Define a valid ImpersonateTarget object to avoid string parsing assertions
+    try:
+        impersonate_opt = ImpersonateTarget('chrome', '110', 'windows')
+    except Exception:
+        impersonate_opt = 'chrome:windows'
+
+    common_opts = {
         'quiet': True,
-        'impersonate': 'chrome',
-        'ignoreerrors': True,
+        'impersonate': impersonate_opt,
+        'http_headers': {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            'Accept-Language': 'en-US,en;q=0.9',
+        }
     }
     
+    ydl_opts = {**common_opts, 'extract_flat': True}
+    
     with YoutubeDL(ydl_opts) as ydl:
-        try:
-            info = ydl.extract_info(target_url, download=False)
-        except Exception as e:
-            print(f"Failed to fetch profile: {e}")
-            return None
-
-        if not info or 'entries' not in info:
-            print("No entries returned from TikTok.")
-            return None
-
-        # Filter out empty or broken entries
-        valid_entries = [e for e in info.get('entries', []) if e]
-        
-        for entry in valid_entries:
-            vid_id = entry.get('id')
-            if not vid_id:
-                continue
-                
+        info = ydl.extract_info(TIKTOK_PROFILE_URL, download=False)
+        for entry in info.get('entries', []):
+            vid_id = entry['id']
             if not cursor.execute("SELECT 1 FROM posted WHERE id=?", (vid_id,)).fetchone():
                 print(f"Downloading new video ID: {vid_id}")
+                dl_opts = {**common_opts, 'outtmpl': 'input.mp4'}
                 
-                # Reconstruct full direct video URL if entry only has ID
-                video_url = entry.get('url') or f"https://www.tiktok.com/@amputee.ferni/video/{vid_id}"
-                
-                dl_opts = {
-                    'outtmpl': 'input.mp4',
-                    'impersonate': 'chrome',
-                }
-                YoutubeDL(dl_opts).download([video_url])
+                YoutubeDL(dl_opts).download([entry['url']])
                 
                 cursor.execute("INSERT INTO posted VALUES (?)", (vid_id,))
                 conn.commit()
@@ -216,7 +203,7 @@ def generate_voice_script(caption, target_duration):
     """
     
     completion = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+        model="openai/gpt-oss-20b",
         messages=[{"role": "user", "content": prompt}],
         temperature=0.7
     )
@@ -308,7 +295,7 @@ def generate_metadata(caption):
     """
 
     completion = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+        model="openai/gpt-oss-20b",
         messages=[
             {"role": "system", "content": system_instruction},
             {"role": "user", "content": user_prompt},
